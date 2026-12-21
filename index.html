@@ -112,6 +112,8 @@ main{max-width:1100px;margin:auto;padding:0 16px 80px;display:grid;grid-template
 .xnum3{grid-template-columns:repeat(2,minmax(0,1fr))}@media(min-width:640px){.xnum3{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .xcirc{min-height:38px;padding:0 12px;border-radius:999px;border:2px solid var(--line);background:var(--card);color:var(--ink);font-weight:800}.xcirc.on{border-color:var(--blue);box-shadow:0 0 0 2px var(--blue)}.xcirc.right{border-color:var(--ok);background:var(--okbg)}.xcirc.wrong{border-color:var(--bad);background:var(--badbg)}
 .xpat{font-weight:900;letter-spacing:2px;margin:6px 0;font-size:18px}
+.nb .rnd{position:absolute;right:-8px;top:-6px;background:var(--card,#fff);color:var(--ink,#1b2a41);border:3px solid var(--cd);border-radius:12px;font-weight:900;font-size:13px;line-height:1;padding:3px 6px}
+.pop .rdots{display:flex;gap:6px;justify-content:center;margin:2px 0 4px}.pop .rdots i{width:12px;height:12px;border-radius:50%;background:rgba(255,255,255,.35)}.pop .rdots i.on{background:#ffc93c}.pop .rnote{font-size:14px;opacity:.95;margin:0 0 8px}
 .nodes{display:flex;flex-direction:column;align-items:center;gap:18px;padding:46px 0 8px;position:relative}
 .node{position:relative;display:flex;flex-direction:column;align-items:center}
 .node.open{z-index:10}
@@ -428,6 +430,8 @@ UNITS.forEach(u=>{
 const KEY='skywords4-v1';
 let S={xp:0,streak:0,last:'',day:'',dayXp:0,done:{},sound:true,rate:0.85};
 try{Object.assign(S,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
+if(!S.v2){for(const k in S.done)if(S.done[k])S.done[k]=1;S.v2=1}
+const ROUNDS=3;const fullDone=id=>(S.done[id]||0)>=ROUNDS;
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 if(S.day!==today()){S.day=today();S.dayXp=0}
 if(S.last&&S.last!==today()&&S.last!==yest())S.streak=0;
@@ -497,7 +501,7 @@ $('chips').onclick=e=>{const b=e.target.closest('button');if(!b)return;SFX.tap()
 /* ---------- path ---------- */
 const nodeId=(s,k)=>s.id+'-'+k;
 const splitId=id=>{const i=id.lastIndexOf('-');return [id.slice(0,i),id.slice(i+1)]};
-function curNode(){for(const s of SECS)for(const k of s.nodes)if(!S.done[nodeId(s,k)])return nodeId(s,k);return null}
+function curNode(){for(const s of SECS)for(const k of s.nodes)if(!fullDone(nodeId(s,k)))return nodeId(s,k);return null}
 const OFF=[0,52,80,52,0,-52,-80,-52];
 let openPop=null;
 function renderPath(){
@@ -505,11 +509,11 @@ function renderPath(){
  $('path').innerHTML=SECS.map((s,si)=>{
   const prev=s.rev?s.units.slice(0,4).map(n=>UNITS[n-1].g1[0]):UNITS[s.units[0]-1].words.slice(0,4);
   const nodes=s.nodes.map(k=>{
-   const id=nodeId(s,k),st=S.done[id]||0,o=OFF[(idx++)%8];
+   const id=nodeId(s,k),st=Math.min(ROUNDS,S.done[id]||0),fin=st>=ROUNDS,o=OFF[(idx++)%8];
    const stars=st?`<div class="stars">${[1,2,3].map(j=>`<svg style="color:${j<=st?'#ffc93c':'var(--line)'}"><use href="#i-star" fill="currentColor"/></svg>`).join('')}</div>`:'';
-   return `<div class="node ${st?'done':''} ${id===cur?'cur':''}" style="transform:translateX(${o}px);--c:${s.c};--cd:${s.cd};--c2:${s.cd}">
-    ${id===cur?'<div class="bubble">BẮT ĐẦU!</div>':''}
-    <button class="nb" data-n="${id}" aria-label="${esc(s.title+': '+LESSONS[k].name)}"><svg><use href="#${st?'n-done':LESSONS[k].icon}"/></svg></button>
+   return `<div class="node ${fin?'done':st?'part':''} ${id===cur?'cur':''}" style="transform:translateX(${o}px);--c:${s.c};--cd:${s.cd};--c2:${s.cd}">
+    ${id===cur?`<div class="bubble">${st?'LƯỢT '+(st+1)+'/'+ROUNDS:'BẮT ĐẦU!'}</div>`:''}
+    <button class="nb" data-n="${id}" aria-label="${esc(s.title+': '+LESSONS[k].name)}"><svg><use href="#${fin?'n-done':LESSONS[k].icon}"/></svg>${st&&!fin?`<span class="rnd">${st}/${ROUNDS}</span>`:''}</button>
     <div class="lab">${esc(LESSONS[k].name)}</div>${stars}</div>`}).join('');
   const side=si%2?'left:2%':'right:2%';
   return `<section class="sec" id="learn-${s.id}">
@@ -523,7 +527,7 @@ $('path').onclick=e=>{
  if(openPop){const same=openPop.dataset.for===id;openPop.parentElement.classList.remove('open');openPop.remove();openPop=null;if(same)return}
  const [sid,k]=splitId(id);const s=SECS.find(x=>x.id===sid);
  const p=document.createElement('div');p.className='pop';p.dataset.for=id;
- p.innerHTML=`<h4>${esc(LESSONS[k].name)}</h4><p>${esc(s.title)} · ${esc(LESSONS[k].d)}</p><button>${S.done[id]?'HỌC LẠI +5 XP':'BẮT ĐẦU +10 XP'}</button>`;
+ p.innerHTML=`<h4>${esc(LESSONS[k].name)}</h4><p>${esc(s.title)} · ${esc(LESSONS[k].d)}</p><div class="rdots">${[1,2,3].map(j=>`<i class="${j<=(S.done[id]||0)?'on':''}"></i>`).join('')}</div><p class="rnote">${fullDone(id)?'Đã hoàn thành 3 lượt. Ôn lại với câu hỏi mới nhé!':`Lượt ${(S.done[id]||0)+1}/${ROUNDS}: mỗi lượt câu hỏi khác nhau, xong 3 lượt là hoàn thành.`}</p><button>${fullDone(id)?'ÔN LẠI +5 XP':(S.done[id]?'HỌC LƯỢT '+((S.done[id]||0)+1)+' +10 XP':'BẮT ĐẦU +10 XP')}</button>`;
  p.querySelector('button').onclick=ev=>{ev.stopPropagation();SFX.tap();node.classList.remove('open');p.remove();openPop=null;startLesson(id)};
  node.appendChild(p);node.classList.add('open');openPop=p;
 };
@@ -563,22 +567,34 @@ const poolOf=units=>uniq(units.flatMap(n=>UNITS[n-1].words));
 const sentsOf=units=>units.flatMap(n=>UNITS[n-1].sents);
 const qasOf=units=>units.flatMap(n=>UNITS[n-1].qas);
 function buildLesson(id){
- const [sid,k]=splitId(id);const s=SECS.find(x=>x.id===sid);const pool=poolOf(s.units);const sents=sentsOf(s.units);const qas=qasOf(s.units);
+ const r=(S.done[id]||0)%ROUNDS;const [sid,k]=splitId(id);const s=SECS.find(x=>x.id===sid);const pool=poolOf(s.units);const sents=sentsOf(s.units);const qas=qasOf(s.units);
  const g=(fn,arr,n)=>{let a=[];while(a.length<n&&arr.length)a=a.concat(shuf(arr));return a.slice(0,n).map(x=>fn(x,pool))};
  const buildable=sents.filter(x=>x.en.split(' ').length<=8);
  const sp=pool.filter(spellable);
  let q=[];
+ const mk=arr=>{let a=[],i=0;return ()=>{if(i>=a.length){a=shuf(arr.slice());i=0}return a[i++]}};const wd=mk(pool);
+ const D=(fn,n,src=wd)=>Array.from({length:n},()=>fn(src(),pool));
  const anyQ=()=>{const w=pick(pool),sn=pick(sents);return pick([()=>Q.listenPic(w,pool),()=>Q.picWord(w,pool),()=>Q.wordPic(w,pool),()=>Q.viWord(w,pool),()=>Q.missing(w),()=>Q.spell(pick(sp)),()=>Q.type(w),()=>Q.sFill(sn),()=>Q.sListen(sn),()=>Q.sBuild(pick(buildable),pool),()=>Q.sType(sn),()=>Q.qa(pick(qas))])()};
- if(k==='read'){const r=READ[sid];q.push({t:'rintro',r});r.qs.forEach(x=>q.push({t:'read',r,x,o:x[0]==='tf'?['True','False']:shuf(x[2].slice())}));return q}
+ if(k==='read'){const rd=READ[sid];q.push({t:'rintro',r:rd});(r?shuf(rd.qs.slice()):rd.qs).forEach(x=>q.push({t:'read',r:rd,x,o:x[0]==='tf'?['True','False']:shuf(x[2].slice())}));
+  if(r){const vw=shuf(pool).slice(0,3);q.push(...vw.map((w,i)=>[Q.viWord,Q.listenPic,Q.picWord][(i+r)%3](w,pool)))}return q}
  if(k==='learn1'||k==='learn2'){const u=UNITS[s.units[0]-1];const grp=k==='learn1'?u.g1:u.g2;const gp=grp.length>=4?grp:pool;
-  shuf(grp).forEach(w=>q.push(Q.intro(w),Q.listenPic(w,gp)));q.push(...g(Q.wordPic,grp,2),Q.match(grp))}
- else if(k==='listen'){q.push(...g(Q.listenPic,pool,3),...g(Q.picWord,pool,2),...g(Q.viWord,pool,2),...g(Q.wordPic,pool,2),Q.match(pool),Q.match(pool))}
- else if(k==='write'){q.push(...g(Q.missing,pool,3),...g(Q.spell,sp,4),...g(Q.type,pool,3))}
- else if(k==='sent'){q.push(...g(Q.sFill,sents,3),...g(Q.sListen,sents,2),...g(Q.qa,qas,2),...g(Q.sBuild,buildable,2),...g(Q.sType,sents,1))}
- else if(k==='rwords'){q.push(...g(Q.listenPic,pool,3),...g(Q.picWord,pool,3),...g(Q.viWord,pool,2),...g(Q.wordPic,pool,2),Q.match(pool),Q.match(pool))}
- else if(k==='rwrite'){q.push(...g(Q.missing,pool,3),...g(Q.spell,sp,4),...g(Q.type,pool,4))}
- else if(k==='rsent'){q.push(...g(Q.sFill,sents,3),...g(Q.sListen,sents,2),...g(Q.qa,qas,3),...g(Q.sBuild,buildable,2),...g(Q.sType,sents,2))}
- else if(k.startsWith('rmix')){
+  const gw=mk(grp),G=(fn,n)=>D((w,p)=>fn(w,gp),n,gw);
+  if(r===0){shuf(grp).forEach(w=>q.push(Q.intro(w),Q.listenPic(w,gp)));q.push(...shuf([...G(Q.picWord,grp.length),...G(Q.viWord,2),...G(Q.wordPic,2)]),Q.match(grp))}
+  else if(r===1){q.push(...shuf([...G(Q.viWord,grp.length),...G(Q.wordPic,grp.length),...G(Q.missing,Math.ceil(grp.length/2)),...G(Q.listenPic,2)]));q.splice(Math.floor(q.length/2),0,Q.match(grp));q.push(Q.match(grp))}
+  else{q.push(...shuf([...G(Q.listenPic,grp.length),...G(Q.spell,grp.length),...G(Q.picWord,2),...G(Q.viWord,2)]));q.splice(Math.floor(q.length/2),0,Q.match(grp));q.push(Q.match(grp))}}
+ else if(k==='listen'||k==='rwords'){const e=k==='rwords'?1:0;
+  if(r===0)q.push(...D(Q.listenPic,4+e),...D(Q.picWord,3+e),...D(Q.viWord,3),...D(Q.wordPic,2),Q.match(pool),Q.match(pool));
+  else if(r===1)q.push(...D(Q.viWord,4+e),...D(Q.wordPic,4),...D(Q.listenPic,3+e),...D(Q.missing,2),Q.match(pool));
+  else q.push(...D(Q.listenPic,3+e),...D(Q.spell,3),...D(Q.picWord,3+e),...D(Q.viWord,3),Q.match(pool),Q.match(pool))}
+ else if(k==='write'||k==='rwrite'){const e=k==='rwrite'?1:0;
+  if(r===0)q.push(...D(Q.missing,3),...D(Q.spell,4+e),...D(Q.type,3+e));
+  else if(r===1)q.push(...D(Q.missing,4),...D(Q.spell,3+e),...g(Q.sType,sents,3+e));
+  else q.push(...D(Q.type,4+e),...D(Q.missing,2),...D(Q.listenPic,2),...g(Q.sType,sents,2+e))}
+ else if(k==='sent'||k==='rsent'){const e=k==='rsent'?1:0;
+  if(r===0)q.push(...g(Q.sFill,sents,3),...g(Q.sListen,sents,2),...g(Q.qa,qas,2+e),...g(Q.sBuild,buildable,2),...g(Q.sType,sents,1+e));
+  else if(r===1)q.push(...g(Q.sListen,sents,3),...g(Q.qa,qas,3+e),...g(Q.sBuild,buildable,3),...g(Q.sFill,sents,2+e));
+  else q.push(...g(Q.sType,sents,3+e),...g(Q.sBuild,buildable,2),...g(Q.qa,qas,2),...g(Q.sFill,sents,3),...g(Q.sListen,sents,1+e))}
+    else if(k.startsWith('rmix')){
   /* balanced across units, question kinds alternate: word -> spelling -> sentence */
   const rr=arrs=>{const a=arrs.map(x=>shuf(x));const out=[];let i=0;while(a.some(x=>x.length)){const x=a[i%a.length];if(x.length)out.push(x.pop());i++}return out};
   const us=shuf(s.units.slice());
@@ -587,9 +603,9 @@ function buildLesson(id){
   const W=()=>wq[wi++%wq.length],S=()=>sq[si++%sq.length],A=()=>aq[ai++%aq.length];
   const B=()=>{let x;for(let t=0;t<20;t++){x=S();if(x.en.split(' ').length<=8)return x}return pick(buildable)};
   const sets={
-   rmix1:[()=>Q.picWord(W(),pool),()=>Q.spell(W()),()=>Q.sFill(S())],
-   rmix2:[()=>Q.listenPic(W(),pool),()=>Q.missing(W()),()=>Q.sListen(S()),()=>Q.viWord(W(),pool),()=>Q.sType(S())],
-   rmix3:[()=>Q.qa(A()),()=>Q.wordPic(W(),pool),()=>Q.sBuild(B(),pool),()=>Q.spell(W())]}[k];
+   rmix1:[[()=>Q.picWord(W(),pool),()=>Q.spell(W()),()=>Q.sFill(S())],[()=>Q.viWord(W(),pool),()=>Q.missing(W()),()=>Q.sListen(S())],[()=>Q.listenPic(W(),pool),()=>Q.spell(W()),()=>Q.qa(A())]],
+   rmix2:[[()=>Q.listenPic(W(),pool),()=>Q.missing(W()),()=>Q.sListen(S()),()=>Q.viWord(W(),pool),()=>Q.sType(S())],[()=>Q.wordPic(W(),pool),()=>Q.spell(W()),()=>Q.qa(A()),()=>Q.picWord(W(),pool),()=>Q.sBuild(B(),pool)],[()=>Q.viWord(W(),pool),()=>Q.missing(W()),()=>Q.sFill(S()),()=>Q.listenPic(W(),pool),()=>Q.sType(S())]],
+   rmix3:[[()=>Q.qa(A()),()=>Q.wordPic(W(),pool),()=>Q.sBuild(B(),pool),()=>Q.spell(W())],[()=>Q.sFill(S()),()=>Q.listenPic(W(),pool),()=>Q.sType(S()),()=>Q.missing(W())],[()=>Q.sListen(S()),()=>Q.picWord(W(),pool),()=>Q.sBuild(B(),pool),()=>Q.spell(W())]]}[k][r];
   const tot=n*3;for(let i=0;i<tot;i++)q.push(sets[i%sets.length]());
   q.splice(Math.floor(tot/2),0,Q.match(rr(us.map(n=>UNITS[n-1].words)).slice(0,4)));
   return q}
@@ -788,9 +804,9 @@ function outOfHearts(){
  $('backPath').onclick=()=>{SFX.tap();closeLesson()};
 }
 function finish(){
- const stars=L.mistakes===0?3:L.mistakes<=2?2:1;const was=S.done[L.id]||0;
- let xp=was?5:10;if(L.mistakes===0)xp+=5;xp+=Math.min(5,Math.floor(L.best/5)*2);
- S.done[L.id]=Math.max(was,stars);S.xp+=xp;S.dayXp+=xp;
+ const was=S.done[L.id]||0;const stars=Math.min(ROUNDS,was+1);const left=ROUNDS-stars;
+ let xp=was>=ROUNDS?5:10;if(L.mistakes===0)xp+=5;xp+=Math.min(5,Math.floor(L.best/5)*2);
+ S.done[L.id]=Math.min(9,was+1);S.xp+=xp;S.dayXp+=xp;
  if(S.last!==today()){S.streak=S.last===yest()?S.streak+1:1;S.last=today()}
  save();hdr();
  const acc=Math.round(L.total/(L.total+L.mistakes)*100);const secs=Math.round((Date.now()-L.t0)/1000);
@@ -798,11 +814,12 @@ function finish(){
  $('lprog').style.width='100%';foot('','');setBtn('TIẾP TỤC',false);
  $('q').innerHTML=`<div class="end"><svg class="mas mascot hop" viewBox="0 0 120 96"><use href="#mascot-sym"/></svg>
   <div class="bigstars">${[1,2,3].map(j=>`<svg class="${j<=stars?'on':''}" style="color:${j<=stars?'#ffc93c':'var(--line)'};animation-delay:${.2+j*.25}s"><use href="#i-star" fill="currentColor"/></svg>`).join('')}</div>
-  <h2>Hoàn thành bài học!</h2><p style="font-size:18px;margin:0">${stars===3?'Không sai câu nào. Con siêu quá!':stars===2?'Giỏi lắm! Lần sau thử không sai câu nào nhé!':'Con đã cố gắng rất tốt! Học lại để được 3 sao nhé!'}</p>
+  <h2>${left?`Xong lượt ${stars}/${ROUNDS}!`:was>=ROUNDS?'Ôn tập xong!':'Hoàn thành bài học!'}</h2><p style="font-size:18px;margin:0">${left?`Làm thêm ${left} lượt nữa (câu hỏi mới) để hoàn thành bài này nhé!`:was>=ROUNDS?'Ôn lại giúp con nhớ lâu hơn. Giỏi lắm!':'Con đã làm đủ 3 lượt. Siêu quá!'}${L.mistakes===0?' Không sai câu nào!':''}</p>
   <div class="kpis"><div class="kpi" style="--kc:#ffc93c"><small>XP</small><b>+${xp}</b></div><div class="kpi" style="--kc:#3cc35f"><small>Chính xác</small><b>${acc}%</b></div><div class="kpi" style="--kc:#2b9bf4"><small>Thời gian</small><b>${Math.floor(secs/60)}:${String(secs%60).padStart(2,'0')}</b></div></div>
   <p class="muted">Chuỗi ${S.streak} ngày · Hôm nay ${S.dayXp}/${GOAL} XP</p></div>`;
  L.answered=true;L.queue=[];L.finished=true;
 }
+window.__sw={get S(){return S},get L(){return L},buildLesson,render,startLesson,next,setL:v=>{L=v}};
 function closeLesson(){stopRead();try{speechSynthesis.cancel()}catch(e){}if(curClip){curClip.pause();curClip=null}L=null;$('lesson').classList.remove('on');document.body.style.overflow='';renderPath();hdr()}
 $('lx').onclick=()=>{SFX.tap();if(!L||L.finished||L.out)return closeLesson();dialog(`<svg viewBox="0 0 120 96" style="width:110px"><use href="#mascot-sad"/></svg><h3>Con muốn dừng lại à?</h3><p class="muted">Nếu thoát bây giờ, bài này sẽ chưa được tính.</p><div class="acts"><button class="big blue" data-a="stay">HỌC TIẾP</button><button class="ghost" data-a="quit" style="color:var(--bad)">Thoát bài</button></div>`,a=>{if(a==='quit')closeLesson()})};
 
