@@ -763,10 +763,52 @@ let REC=null;
 function stopAudioAll(){try{speechSynthesis.cancel()}catch(e){}if(curClip){curClip.pause();curClip=null}}
 function speakInit(q){
  L.tries=0;setBtn('KIỂM TRA',true);$('lfoot').style.display='none';
- $('micb').onclick=()=>{if(L.answered)return;if(REC){REC.stop();return}SFX.tap();stopAudioAll();(SRC&&!srBroken)?listenSR(q):recordFallback(q)};
+ $('micb').onclick=()=>{if(L.answered)return;if(REC){REC.stop();return}SFX.tap();stopAudioAll();(SRC&&!srBroken)?listenSR(q):canVK()?listenVK(q):recordFallback(q)};
  const model=q.ask||q.text;const btn=document.querySelector('#q .spk');
- setTimeout(()=>{if(!L||L.cur!==q)return;say(model,false,btn,()=>{if(!L||L.cur!==q||L.answered||REC||!SRC||srBroken||S.autoMic===false)return;setTimeout(()=>{if(L&&L.cur===q&&!L.answered&&!REC)listenSR(q,true)},250)})},350);
+ setTimeout(()=>{if(!L||L.cur!==q)return;say(model,false,btn,()=>{if(!L||L.cur!==q||L.answered||REC||S.autoMic===false)return;const nat=SRC&&!srBroken;if(!nat&&!(canVK()&&VK.model))return;setTimeout(()=>{if(L&&L.cur===q&&!L.answered&&!REC)nat?listenSR(q,true):listenVK(q,true)},250)})},350);
  $('cantb').onclick=()=>{if(L.answered)return;SFX.tap();if(REC){try{REC.abort?REC.abort():REC.stop()}catch(e){}REC=null}L.skipped++;spkDone(q,false,true)};
+}
+
+/* in-browser recognizer (Vosk, offline) for browsers without Web Speech: Chrome/Firefox on iPhone, in-app browsers */
+const VK={model:null,loading:null,fail:false};
+function vkScript(){return new Promise((ok,no)=>{if(window.Vosk)return ok();const sc=document.createElement('script');sc.src='vosk/vosk.js';sc.onload=()=>ok();sc.onerror=no;document.head.appendChild(sc)})}
+function vkLoad(){if(VK.model)return Promise.resolve(VK.model);if(!VK.loading)VK.loading=(async()=>{await vkScript();const m=await Vosk.createModel(new URL('vosk/model.tar.gz',location.href).href,-1);VK.model=m;return m})().catch(e=>{VK.loading=null;VK.fail=true;throw e});return VK.loading}
+const canVK=()=>!VK.fail&&typeof WebAssembly==='object'&&!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)&&!!(window.AudioContext||window.webkitAudioContext);
+async function listenVK(q,auto){
+ if(REC)return;const myQ=q;let cancelled=false;
+ REC={stop:()=>{},abort:()=>{cancelled=true}};
+ if(!VK.model){micState(true,'ĐANG CHUẨN BỊ...');$('liveT').textContent='Đang tải bộ nhận giọng (chỉ lần đầu, khoảng 45 MB)...'}
+ let model,stream,ctx;
+ try{
+  const sp=navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,channelCount:1}});
+  const AC=window.AudioContext||window.webkitAudioContext;ctx=new AC();try{await ctx.resume()}catch(e){}
+  [stream,model]=await Promise.all([sp,vkLoad()]);
+ }catch(e){try{stream&&stream.getTracks().forEach(t=>t.stop())}catch(_){}try{ctx&&ctx.close()}catch(_){}REC=null;micState(false);
+  if(cancelled||!L||L.cur!==myQ)return;
+  if(e&&(e.name==='NotAllowedError'||e.name==='SecurityError')){if(auto){$('sres').textContent='Bấm mic rồi đọc to nhé!';return}$('sres').innerHTML='Con cần cho phép dùng micro (bấm "Cho phép"). Nếu đã lỡ từ chối: vào Cài đặt của trình duyệt > Micro.';return}
+  VK.fail=true;$('sres').textContent='Không tải được bộ nhận giọng, con dùng ghi âm nhé.';return recordFallback(q)}
+ if(cancelled||!L||L.cur!==myQ||L.answered){stream.getTracks().forEach(t=>t.stop());try{ctx.close()}catch(_){}REC=null;micState(false);return}
+ if(ctx.state!=='running'){stream.getTracks().forEach(t=>t.stop());try{ctx.close()}catch(_){}REC=null;micState(false);$('sres').textContent='Bấm mic rồi đọc to nhé!';return}
+ const words=uniq(spNorm(q.text).split(' ').filter(Boolean));
+ const grammar=q.kind==='free'?undefined:JSON.stringify([...words,'[unk]']);
+ let rec;try{rec=grammar?new model.KaldiRecognizer(ctx.sampleRate,grammar):new model.KaldiRecognizer(ctx.sampleRate)}catch(e){rec=new model.KaldiRecognizer(ctx.sampleRate)}
+ let finals=[],partial='',lastChange=Date.now(),ended=false,heardAny=false;
+ const cur=()=>(finals.join(' ')+' '+partial).replace(/\[unk\]/g,'…').replace(/\s+/g,' ').trim();
+ const update=()=>{const t=cur();if(t)heardAny=true;$('liveT').textContent=t||'Đang nghe con nói...';
+  if(q.kind!=='free'){const r=spSeq(q.text,t);karaoke(r.hit);if(r.hit.length&&r.hit.every(Boolean))setTimeout(()=>finish(),350)}};
+ rec.on('partialresult',m=>{const p=(m.result&&m.result.partial)||'';if(p!==partial){partial=p;lastChange=Date.now();update()}});
+ rec.on('result',m=>{const t=(m.result&&m.result.text)||'';if(t){finals.push(t);lastChange=Date.now()}partial='';update()});
+ const src=ctx.createMediaStreamSource(stream);const proc=ctx.createScriptProcessor(4096,1,1);
+ proc.onaudioprocess=e=>{if(!ended){try{rec.acceptWaveform(e.inputBuffer)}catch(_){}}};
+ src.connect(proc);proc.connect(ctx.destination);
+ micState(true);$('liveT').textContent='Đang nghe con nói...';
+ const t0=Date.now(),maxMs=q.kind==='word'?5000:q.kind==='free'?10000:9000;
+ const tick=setInterval(()=>{const now=Date.now();if(now-t0>maxMs||(heardAny&&now-lastChange>1600))finish()},200);
+ function cleanup(){clearInterval(tick);try{src.disconnect();proc.disconnect()}catch(_){}stream.getTracks().forEach(t=>t.stop());try{ctx.close()}catch(_){}}
+ function finish(){if(ended)return;ended=true;cleanup();try{rec.retrieveFinalResult()}catch(_){}
+  setTimeout(()=>{try{rec.remove()}catch(_){}REC=null;micState(false);if(cancelled||!L||L.cur!==myQ||L.answered)return;
+   const t=cur();if(!t){$('sres').textContent='Chưa nghe thấy gì. Bấm mic và nói to hơn nhé!';return}judge(q,[t])},450)}
+ REC={stop:finish,abort:()=>{cancelled=true;if(!ended){ended=true;cleanup();try{rec.remove()}catch(_){}}REC=null;micState(false)}};
 }
 function micState(on,txt){const b=$('micb');if(!b)return;b.classList.toggle('rec',on);const lv=$('live');if(lv){lv.hidden=!on;if(on)$('liveT').textContent=txt&&/GHI/.test(txt)?'Đang ghi âm...':'Đang nghe con nói...'}$('micT').textContent=txt||(on?'ĐANG NGHE... (bấm để dừng)':'BẤM ĐỂ NÓI')}
 function listenSR(q,auto){
@@ -780,7 +822,8 @@ function listenSR(q,auto){
   if(q.kind!=='free'){let bs=null;for(const a of alts){const r=spSeq(q.text,a);if(!bs||r.hit.filter(Boolean).length>bs.hit.filter(Boolean).length)bs=r}karaoke(bs.hit)}};
  rec.onerror=e=>{errd=true;clearTimeout(tm);REC=null;micState(false);
   if(auto&&e.error==='not-allowed'){$('sres').textContent='Bấm mic rồi đọc to nhé!';return}
-  if(['not-allowed','service-not-allowed','audio-capture','language-not-supported'].includes(e.error)){srBroken=true;$('sres').innerHTML='Máy này chưa cho nhận giọng nói tự động. Con bấm mic để <b>ghi âm</b> rồi tự nghe lại nhé.';return}
+  if(['service-not-allowed','language-not-supported','network'].includes(e.error)||(e.error==='not-allowed'&&!auto)){srBroken=true;if(canVK()){$('sres').textContent='Chuyển sang bộ nhận giọng của trang, con bấm mic lại nhé!';return}$('sres').innerHTML='Máy này chưa cho nhận giọng nói tự động. Con bấm mic để <b>ghi âm</b> rồi tự nghe lại nhé.';return}
+  if(e.error==='audio-capture'){$('sres').textContent='Không mở được micro. Con kiểm tra quyền micro nhé!';return}
   if(e.error==='no-speech'){$('sres').textContent='Chưa nghe thấy gì. Bấm mic và nói to hơn nhé!';return}
   $('sres').textContent='Chưa nghe rõ, con thử lại nhé!'};
  rec.onend=()=>{clearTimeout(tm);REC=null;micState(false);if(errd||L.answered)return;if(!got){$('sres').textContent='Chưa nghe thấy gì. Bấm mic và nói to hơn nhé!';return}judge(q,alts)};
@@ -793,8 +836,8 @@ function judge(q,alts){
  if(q.kind==='free'){const heard=alts[0]||'';const nh=spNorm(alts.join(' '));const ok=heard.trim().split(/\s+/).length>=2&&q.keys.some(k=>nh.includes(k));
   $('sres').textContent='Con nói: “'+heard.trim()+'”';if(ok)return spkDone(q,true);
   if(L.tries>=3)return spkDone(q,true,false,true);$('sres').textContent+=' · Trả lời thành câu đầy đủ nhé (ví dụ câu mẫu)!';return}
- const m=spMatch(q.text,alts);paintWords(m.hit,true);const need=q.kind==='word'?1:0.75;
- if(m.sc>=need-1e-9)return spkDone(q,true);
+ const m=spMatch(q.text,alts);paintWords(m.hit,true);const n=m.hit.length,got=m.hit.filter(Boolean).length;const need=q.kind==='word'||n<=2?n:n<=5?n-1:Math.ceil(n*0.75);
+ if(got>=need)return spkDone(q,true);
  if(L.tries>=3){return spkDone(q,true,false,true)}
  SFX.bad();$('sres').innerHTML=`Con nói: “${esc(m.heard.trim())}”<br><b>${m.sc>=.4?'Gần đúng rồi!':'Chưa đúng rồi!'}</b> Nghe mẫu và đọc lại các từ màu đỏ nhé (lần ${L.tries}/3).`;
 }
@@ -832,6 +875,7 @@ const TRY=['Chưa đúng rồi!','Gần đúng rồi!','Cố lên nào!'];
 function startLesson(id){
  ac();const q=buildLesson(id);
  S.lastNode=id;save();L={id,queue:q,total:q.filter(x=>x.t!=='intro'&&x.t!=='rintro').length,done:0,hearts:5,mistakes:0,combo:0,best:0,cur:null,answered:false,t0:Date.now(),spoke:0,skipped:0,sayN:q.filter(x=>x.t==='sayit').length};
+ if(L.sayN&&!(SRC&&!srBroken)&&canVK())vkLoad().catch(()=>{});
  $('lesson').classList.add('on');document.body.style.overflow='hidden';next();
 }
 function setBtn(txt,dis,cls=''){const b=$('lbtn');b.textContent=txt;b.disabled=!!dis;b.className='big '+cls}
