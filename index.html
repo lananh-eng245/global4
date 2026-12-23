@@ -134,6 +134,10 @@ main{max-width:1100px;margin:auto;padding:0 16px 80px;display:grid;grid-template
 .pl{display:block;overflow:visible}.plcur{position:absolute;width:80px;height:110px;top:-24px;pointer-events:none;animation:plb 2.4s ease-in-out infinite}.plL{right:calc(100% + 4px)}.plR{left:calc(100% + 4px)}@keyframes plb{50%{transform:translateY(-6px)}}
 .plpop{float:right;width:52px;height:72px;margin:-8px -4px 0 6px}.plq{float:right;width:62px;height:86px;margin:-6px 0 0 8px}.plend{width:140px;height:190px;margin:0 auto -6px}
 .whero{display:flex;align-items:center;gap:12px;background:var(--card);border:2px solid var(--line);border-radius:20px;padding:10px 14px;margin:0 0 14px}.whero h2{margin:0;font-size:22px}.whero p{margin:2px 0 0;color:var(--soft)}.plw{width:86px;height:118px;flex:none}
+.dgfly{position:fixed;z-index:9999;pointer-events:none;margin:0;transform:scale(1.08) rotate(-3deg);box-shadow:0 10px 24px rgba(0,0,0,.25)!important;opacity:.95}
+.dgsrc{opacity:.3}.dph{display:inline-block;width:46px;height:48px;border-radius:12px;border:3px dashed var(--blue);background:light-dark(#e3f2ff,#16365e);align-self:center}
+.dgzone{background:light-dark(#f2f9ff,#132f52);border-radius:14px}.dghot{outline:3px dashed var(--blue);outline-offset:2px}
+[data-drag]{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.dghint{text-align:center;color:var(--soft);font-size:14px;margin:10px 0 0}
 .nodes{display:flex;flex-direction:column;align-items:center;gap:18px;padding:46px 0 8px;position:relative}
 .node{position:relative;display:flex;flex-direction:column;align-items:center}
 .node.open{z-index:10}
@@ -868,6 +872,33 @@ function spkDone(q,ok,skipped,weak){
  setBtn('TIẾP TỤC',false);upd();
 }
 
+
+/* ---------- drag & drop for word-order tiles (press, hold and drag) ---------- */
+const DRAG={};let DG=null,dragEat=false;
+document.addEventListener('pointerdown',e=>{const t=e.target.closest('[data-drag]');if(!t||t.disabled||t.classList.contains('used')||(e.pointerType==='mouse'&&e.button!==0))return;
+ DG={t,g:t.dataset.drag,x0:e.clientX,y0:e.clientY,on:false,id:e.pointerId,timer:setTimeout(()=>{if(DG&&!DG.on)dgStart(e.clientX,e.clientY)},260)}});
+function dgZone(g){return document.querySelector(`[data-dz="${CSS.escape(g)}"]`)}
+function dgStart(x,y){const t=DG.t;const r=t.getBoundingClientRect();const c=t.cloneNode(true);c.removeAttribute('data-drag');c.classList.add('dgfly');c.style.width=r.width+'px';c.style.height=r.height+'px';
+ DG.dx=x-r.left;DG.dy=y-r.top;c.style.left=(x-DG.dx)+'px';c.style.top=(y-DG.dy)+'px';document.body.appendChild(c);DG.fly=c;DG.on=true;t.classList.add('dgsrc');
+ const z=dgZone(DG.g);if(z)z.classList.add('dgzone');try{navigator.vibrate&&navigator.vibrate(10)}catch(e){}try{SFX.tap()}catch(e){}}
+function dgIndex(z,x,y){const kids=[...z.querySelectorAll('[data-drag]')].filter(k=>k!==DG.t);let i=0;for(const k of kids){const r=k.getBoundingClientRect();if(y<r.top||(y<=r.bottom&&x<r.left+r.width/2))return i;i++}return kids.length}
+function dgPh(z,idx){let ph=z.querySelector('.dph');if(!ph){ph=document.createElement('span');ph.className='dph'}const kids=[...z.querySelectorAll('[data-drag]')].filter(k=>k!==DG.t);const ref=kids[idx];if(ref)z.insertBefore(ph,ref);else z.appendChild(ph)}
+function dgOver(z,x,y){if(!z)return false;const r=z.getBoundingClientRect();return x>=r.left-10&&x<=r.right+10&&y>=r.top-28&&y<=r.bottom+28}
+document.addEventListener('pointermove',e=>{if(!DG||e.pointerId!==DG.id)return;const x=e.clientX,y=e.clientY;
+ if(!DG.on){if(Math.hypot(x-DG.x0,y-DG.y0)>7){clearTimeout(DG.timer);dgStart(x,y)}else return}
+ e.preventDefault();DG.fly.style.left=(x-DG.dx)+'px';DG.fly.style.top=(y-DG.dy)+'px';
+ const z=dgZone(DG.g);if(dgOver(z,x,y)){dgPh(z,dgIndex(z,x,y));z.classList.add('dghot')}else if(z){const ph=z.querySelector('.dph');ph&&ph.remove();z.classList.remove('dghot')}},{passive:false});
+function dgEnd(e,cancel){if(!DG)return;clearTimeout(DG.timer);const d=DG;DG=null;if(!d.on)return;
+ dragEat=true;setTimeout(()=>dragEat=false,80);d.fly.remove();d.t.classList.remove('dgsrc');const z=dgZone(d.g);
+ let idx=null;if(z){const ph=z.querySelector('.dph');ph&&ph.remove();z.classList.remove('dgzone','dghot');if(!cancel&&dgOver(z,e.clientX,e.clientY)){DG={t:d.t};idx=dgIndex(z,e.clientX,e.clientY);DG=null}}
+ if(cancel)return;const fromBuilt=!!(z&&z.contains(d.t));
+ if(idx===null&&!fromBuilt)return;const k=d.g.split(':')[0];DRAG[k]&&DRAG[k](d.t,idx===null?-1:idx,d.g)}
+document.addEventListener('pointerup',e=>dgEnd(e,false));document.addEventListener('pointercancel',e=>dgEnd(e,true));
+document.addEventListener('click',e=>{if(dragEat){e.stopPropagation();e.preventDefault();dragEat=false}},true);
+const moveIn=(arr,from,to,val)=>{const a=arr.slice();if(from!=null&&from>=0){a.splice(from,1)}if(to<0)return a;a.splice(Math.min(to,a.length),0,val);return a};
+DRAG.L=(t,idx)=>{if(!L||L.answered)return;const fb=t.dataset.b!=null?+t.dataset.b:null;const val=fb!=null?L.built[fb]:+t.dataset.i;
+ if(fb==null&&L.built.includes(val))return;L.built=moveIn(L.built,fb,idx,val);SFX.place();drawSlots()};
+
 /* ---------- lesson engine ---------- */
 let L=null;
 const PRAISE=['Tuyệt vời!','Đúng rồi!','Giỏi lắm!','Great job!','Excellent!','Siêu quá!','Well done!'];
@@ -972,7 +1003,7 @@ function render(q){
   h=head('Listen and choose the answer.','Nghe câu hỏi và chọn câu trả lời đúng.','HỎI – ĐÁP')+`<div class="qline w">${smallSpk(q.qa.q)}<span>${esc(q.qa.q)}</span></div><div class="hero" style="margin:0 0 14px">${pic(q.qa.w)}</div><div class="opts one">${q.o.map((t,i)=>`<button class="opt sento w" data-v="${esc(t)}" data-sayo="${esc(t)}"><span class="k">${i+1}</span>${esc(t)}</button>`).join('')}</div>`;
   auto=q.qa.q;L.check=()=>({ok:L.sel===q.qa.a,ans:q.qa.a,sayAns:q.qa.a});break;
  case 'sBuild':
-  h=head('Make the sentence.','Nghe và xếp các từ thành câu đúng.','XẾP CÂU')+`<div class="lmas"><svg viewBox="0 0 120 96"><use href="#mascot-sym"/></svg><div class="say-b">${esc(q.s.vi)} ${smallSpk(q.s.en).replace('flex:none','display:inline-grid;vertical-align:middle')}</div></div><div class="slots" id="slots" style="gap:8px"></div><div class="tiles">${q.tiles.map((c,i)=>`<button class="tile wtile w" data-i="${i}">${esc(c)}</button>`).join('')}</div>`;
+  h=head('Make the sentence.','Nghe và xếp các từ thành câu đúng.','XẾP CÂU')+`<div class="lmas"><svg viewBox="0 0 120 96"><use href="#mascot-sym"/></svg><div class="say-b">${esc(q.s.vi)} ${smallSpk(q.s.en).replace('flex:none','display:inline-grid;vertical-align:middle')}</div></div><div class="slots" id="slots" data-dz="L" style="gap:8px"></div><div class="tiles">${q.tiles.map((c,i)=>`<button class="tile wtile w" data-drag="L" data-i="${i}">${esc(c)}</button>`).join('')}</div><p class="dghint">Mẹo: bấm giữ rồi kéo để đổi chỗ các từ.</p>`;
   L.built=[];auto=q.s.en;L.check=()=>({ok:norm(L.built.map(i=>q.tiles[i]).join(' '))===norm(q.words.join(' ')),ans:q.s.en});break;
  case 'sType':{
   const [a,b]=q.s.en.split(q.s.b);
@@ -993,7 +1024,7 @@ function typeOk(v,ans){const a=norm(v),b=norm(ans);return a===b||a.replace(/ /g,
 function drawSlots(){
  const q=L.cur;const box=$('slots');
  if(q.t==='spell')box.innerHTML=slotsSpell(q);
- else box.innerHTML=L.built.map((t,i)=>`<button class="tile in wtile w" data-b="${i}">${esc(q.tiles[t])}</button>`).join('')||'<span class="muted" style="align-self:center">Bấm các từ bên dưới</span>';
+ else box.innerHTML=L.built.map((t,i)=>`<button class="tile in wtile w" data-drag="L" data-b="${i}">${esc(q.tiles[t])}</button>`).join('')||'<span class="muted" style="align-self:center">Bấm các từ bên dưới</span>';
  document.querySelectorAll('#q .tiles .tile').forEach(b=>b.classList.toggle('used',L.built.includes(+b.dataset.i)));
  setBtn('KIỂM TRA',!L.built.length);
 }
@@ -1171,7 +1202,7 @@ function secHTML(s,si){
   h+=`<div class="xbank">${s.bank.map(w=>`<span>${esc(w)}</span>`).join('')}</div>`+s.items.map(([q,m],ii)=>`<div class="xrow" style="display:block"><b>${ii+1}. ${esc(q)}</b> ${mark(ii)}<div style="display:flex;gap:6px;align-items:center;margin-top:4px">→ <input class="xin wide" data-xk="${k(ii)}" value="${esc(A[k(ii)]||'')}" ${done?'disabled':''} autocomplete="off" spellcheck="false" placeholder="Viết câu trả lời…" aria-label="Câu trả lời ${ii+1}"></div>${corr(ii,m)}</div>`).join('');
  }
  else if(s.t==='order'){
-  h+=s.items.map(([ws,m],ii)=>{const built=A[k(ii)]||[];return `<div class="xrow" style="display:block"><b>${ii+1}.</b> <span class="muted">${ws.map(esc).join(' / ')}</span> ${mark(ii)}<div class="xbuilt">${built.map((wi,bi)=>`<button class="xtile on" data-xo="${k(ii)}" data-xb="${bi}" ${done?'disabled':''}>${esc(ws[wi])}</button>`).join('')||'<span class="muted" style="align-self:center">Bấm các từ bên dưới theo đúng thứ tự</span>'}</div><div class="xtiles">${ws.map((w,wi)=>`<button class="xtile ${built.includes(wi)?'used':''}" data-xo="${k(ii)}" data-xw="${wi}" ${done||built.includes(wi)?'disabled':''}>${esc(w)}</button>`).join('')}</div>${corr(ii,m)}</div>`}).join('');
+  h+=s.items.map(([ws,m],ii)=>{const built=A[k(ii)]||[];return `<div class="xrow" style="display:block"><b>${ii+1}.</b> <span class="muted">${ws.map(esc).join(' / ')}</span> ${mark(ii)}<div class="xbuilt" data-dz="X:${k(ii)}">${built.map((wi,bi)=>`<button class="xtile on" ${done?'':`data-drag="X:${k(ii)}"`} data-xo="${k(ii)}" data-xb="${bi}" ${done?'disabled':''}>${esc(ws[wi])}</button>`).join('')||'<span class="muted" style="align-self:center">Bấm hoặc kéo các từ bên dưới vào đây theo đúng thứ tự</span>'}</div><div class="xtiles">${ws.map((w,wi)=>`<button class="xtile ${built.includes(wi)?'used':''}" ${done?'':`data-drag="X:${k(ii)}"`} data-xo="${k(ii)}" data-xw="${wi}" ${done||built.includes(wi)?'disabled':''}>${esc(w)}</button>`).join('')}</div>${corr(ii,m)}</div>`}).join('');
  }
  else if(s.t==='speak'){
   h+=`<p class="muted xhint">Trả lời các câu hỏi bằng lời với giáo viên hoặc bố mẹ. Bấm loa để nghe câu hỏi.</p>`+s.items.map((q,ii)=>{const pi=s.pics?ii-(s.items.length-s.pics.length):-1;return `<div class="xrow">${smallSpk(q)} ${pi>=0?img(t,s.pics[pi],'sm'):''}<span>${ii+1}. ${esc(q)}</span></div>`}).join('');
@@ -1257,8 +1288,11 @@ $('exam').addEventListener('click',e=>{
  const ot=e.target.closest('[data-xo]');
  if(ot){SFX.tap();const key=ot.dataset.xo;const b=(EX.ans[key]||[]).slice();
   if(ot.dataset.xw!==undefined)b.push(+ot.dataset.xw);else b.splice(+ot.dataset.xb,1);EX.ans[key]=b;
-  const [si]=key.split('-');const sec=$('xs'+si);const y=sec.getBoundingClientRect().top;sec.outerHTML=secHTML(EX.e.secs[si],+si);const s2=$('xs'+si);window.scrollBy(0,s2.getBoundingClientRect().top-y);return}
+  xRedraw(key);return}
 });
+function xRedraw(key){const [si]=key.split('-');const sec=$('xs'+si);const y=sec.getBoundingClientRect().top;sec.outerHTML=secHTML(EX.e.secs[si],+si);const s2=$('xs'+si);window.scrollBy(0,s2.getBoundingClientRect().top-y)}
+DRAG.X=(t,idx,g)=>{if(!EX||EX.done)return;const key=g.slice(2);const b=(EX.ans[key]||[]).slice();const fb=t.dataset.xb!=null?+t.dataset.xb:null;const val=fb!=null?b[fb]:+t.dataset.xw;
+ if(fb==null&&b.includes(val))return;EX.ans[key]=moveIn(b,fb,idx,val);SFX.place();xRedraw(key)};
 $('exam').addEventListener('input',e=>{if(!EX)return;const t=e.target;
  if(t.id==='xsp'){EX.sp=t.value;const sp=parseFloat(String(t.value).replace(',','.'));const SM=spMax(EX.e);const tot=EX.res.total+(isFinite(sp)?Math.min(SM,Math.max(0,sp)):0);const el=$('xtot');if(el)el.innerHTML=`${fmt(tot)}<span>/${fmt(autoMax(EX.e)+SM)}</span>`;return}
  if(t.dataset.xk&&!EX.done)EX.ans[t.dataset.xk]=t.value});
